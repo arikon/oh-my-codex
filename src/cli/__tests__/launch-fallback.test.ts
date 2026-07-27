@@ -15,7 +15,7 @@ import {
   writeSessionStart,
   type LaunchSessionBinding,
 } from '../../hooks/session.js';
-import { isRealTmuxAvailable, withTempTmuxSession } from '../../team/__tests__/tmux-test-fixture.js';
+import { buildPtyScriptArgs, isRealTmuxAvailable, withTempTmuxSession } from '../../team/__tests__/tmux-test-fixture.js';
 
 const CLI_SPAWN_TIMEOUT_MS = 60_000;
 function buildRunOmxEnv(envOverrides: Record<string, string>): NodeJS.ProcessEnv {
@@ -2714,9 +2714,10 @@ exit 0
           ].map((kv) => `export ${kv}`).join('; ');
           const result = spawnSync(
             'script',
-            ['-q', '-e', '-c', `${envPrefix}; cd ${JSON.stringify(wd)} && exec ${JSON.stringify(process.execPath)} ${JSON.stringify(omxBin)} --tmux ${JSON.stringify('e2e prompt')}`, '/dev/null'],
+            buildPtyScriptArgs(`${envPrefix}; cd ${JSON.stringify(wd)} && exec ${JSON.stringify(process.execPath)} ${JSON.stringify(omxBin)} --tmux ${JSON.stringify('e2e prompt')}`),
             {
               encoding: 'utf-8',
+              stdio: ['ignore', 'pipe', 'pipe'],
               timeout: 120_000,
               killSignal: 'SIGKILL',
               env: buildRunOmxEnv({ TMUX: '', TMUX_PANE: '' }),

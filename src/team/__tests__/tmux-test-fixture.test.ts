@@ -1,7 +1,23 @@
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { describe, it, type TestContext } from 'node:test';
-import { isRealTmuxAvailable, tmuxSessionExists, withTempTmuxSession } from './tmux-test-fixture.js';
+import { buildPtyScriptArgs, isRealTmuxAvailable, tmuxSessionExists, withTempTmuxSession } from './tmux-test-fixture.js';
+
+describe('buildPtyScriptArgs', () => {
+  it('uses the BSD command-after-file form on macOS', () => {
+    assert.deepEqual(
+      buildPtyScriptArgs('exit 7', 'darwin'),
+      ['-q', '/dev/null', '/bin/sh', '-c', 'exit 7'],
+    );
+  });
+
+  it('uses the util-linux command option and exit-status propagation on Linux', () => {
+    assert.deepEqual(
+      buildPtyScriptArgs('exit 7', 'linux'),
+      ['-q', '-e', '-c', 'exit 7', '/dev/null'],
+    );
+  });
+});
 
 function skipUnlessTmux(t: TestContext): void {
   if (!isRealTmuxAvailable()) {

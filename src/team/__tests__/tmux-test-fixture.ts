@@ -153,6 +153,12 @@ function uniqueTmuxIdentifier(prefix: string): string {
   return `${prefix}-${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export function buildPtyScriptArgs(command: string, platform: NodeJS.Platform = process.platform): string[] {
+  return platform === 'darwin'
+    ? ['-q', '/dev/null', '/bin/sh', '-c', command]
+    : ['-q', '-e', '-c', command, '/dev/null'];
+}
+
 export async function withTempTmuxSession<T>(
   optionsOrFn: TempTmuxSessionOptions | ((fixture: TempTmuxSessionFixture) => Promise<T> | T),
   maybeFn?: (fixture: TempTmuxSessionFixture) => Promise<T> | T,
@@ -207,7 +213,7 @@ export async function withTempTmuxSession<T>(
       throw new Error(`invalid trigger cols: ${cols}`);
     }
     const script = `(sleep 0.1; stty rows ${rows} cols ${cols}) & exec env TERM=xterm timeout 1 tmux -f ${JSON.stringify(NULL_TMUX_CONFIG)} -L ${JSON.stringify(serverName)} attach-session -t ${JSON.stringify(targetSession)}`;
-    const result = spawnSync('script', ['-q', '-e', '-c', script, '/dev/null'], {
+    const result = spawnSync('script', buildPtyScriptArgs(script), {
       encoding: 'utf-8',
       env: { ...process.env, TMUX: undefined, TMUX_PANE: undefined },
       stdio: ['ignore', 'pipe', 'pipe'],
