@@ -16494,6 +16494,7 @@ function conductorExecutableHasTrustedIdentity(
   seen = new Set<string>(),
 ): boolean {
   if (conductorExecutableHasTrustedCurrentNodeRuntimeIdentity(commandName, commandPath)) return true;
+  if (conductorExecutableHasTrustedInheritedPathIdentity(commandName, commandPath, rootCwd)) return true;
   if (!conductorExecutableHasTrustedSystemIdentity(commandPath, rootCwd)) return false;
   if (depth >= CONDUCTOR_BASH_MAX_NESTING_DEPTH) return false;
   let canonical: string;
@@ -16505,6 +16506,38 @@ function conductorExecutableHasTrustedIdentity(
   if (seen.has(canonical)) return false;
   seen.add(canonical);
   return conductorTrustedScriptInterpreterIsSafe(canonical, state, rootCwd, depth, seen);
+}
+
+function conductorExecutableHasTrustedInheritedPathIdentity(
+  commandName: string,
+  commandPath: string,
+  rootCwd: string,
+): boolean {
+  const inheritedPath = process.env.PATH;
+  if (!inheritedPath || !commandName) return false;
+  try {
+    const root = realpathSync(resolve(rootCwd));
+    const lexicalCommandPath = resolve(commandPath);
+    if (lexicalCommandPath === root || lexicalCommandPath.startsWith(`${root}/`)) return false;
+
+    for (const entry of inheritedPath.split(":")) {
+      if (!entry || !isAbsolute(entry)) return false;
+      const candidate = join(entry, commandName);
+      try {
+        accessSync(candidate, fsConstants.X_OK);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        return false;
+      }
+      if (resolve(candidate) !== lexicalCommandPath) return false;
+      const canonicalCandidate = realpathSync(candidate);
+      if (canonicalCandidate === root || canonicalCandidate.startsWith(`${root}/`)) return false;
+      return statSync(canonicalCandidate).isFile();
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 function conductorExecutableHasTrustedSystemIdentity(commandPath: string, rootCwd: string): boolean {

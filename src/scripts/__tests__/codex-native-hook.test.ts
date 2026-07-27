@@ -756,21 +756,57 @@ const priorTeamEnv = new Map<
 	string | undefined
 >();
 
-beforeEach(() => {
+const EXECUTABLE_TRUST_TEST_NAMES = new Set([
+	"issue #3239 permits command-specific safe operations during Autopilot deep-interview without relaxing mutation guards",
+	"allows Ralplan read-only inspection and planning artifact writes while blocking implementation targets",
+	"fail-closed: escaped-quote and ANSI-C quoted redirects to source stay blocked while legit quoted data and nested shells behave (#3119)",
+	"uses hook-native agent_id as child provenance without borrowing Team or legacy identity",
+	"blocks common Bash file mutations in Main-root conductor states unless they target workflow metadata",
+	"allows conductor sed/perl metadata edits while blocking non-metadata targets",
+]);
+const CONTROLLED_EXECUTABLE_NAMES = [
+	"bash", "cat", "chmod", "cp", "curl", "cut", "env", "find", "gh", "git", "grep",
+	"head", "install", "ln", "ls", "mkdir", "mv", "node", "npm", "perl", "python",
+	"python3", "readlink", "realpath", "rm", "rsync", "sed", "sh", "sudo", "tail", "tee",
+	"time", "touch", "truncate", "wget", "xargs", "zsh",
+];
+let priorExecutableTrustPath: string | undefined;
+let executableTrustFixtureDir: string | undefined;
+
+beforeEach(async (context) => {
 	priorTeamEnv.clear();
 	for (const key of TEAM_ENV_KEYS) {
 		priorTeamEnv.set(key, process.env[key]);
 		delete process.env[key];
 	}
+	priorExecutableTrustPath = undefined;
+	executableTrustFixtureDir = undefined;
+	if (EXECUTABLE_TRUST_TEST_NAMES.has(context.name)) {
+		priorExecutableTrustPath = process.env.PATH;
+		executableTrustFixtureDir = await mkdtemp(join(tmpdir(), "omx-native-hook-executable-trust-"));
+		for (const name of CONTROLLED_EXECUTABLE_NAMES) {
+			const executable = join(executableTrustFixtureDir, name);
+			await writeFile(executable, "controlled executable identity fixture\n", "utf-8");
+			await chmod(executable, 0o755);
+		}
+		process.env.PATH = `${executableTrustFixtureDir}:/usr/bin:/bin`;
+	}
 });
 
-afterEach(() => {
+afterEach(async (context) => {
 	for (const key of TEAM_ENV_KEYS) {
 		const value = priorTeamEnv.get(key);
 		if (typeof value === "string") process.env[key] = value;
 		else delete process.env[key];
 	}
 	priorTeamEnv.clear();
+	if (EXECUTABLE_TRUST_TEST_NAMES.has(context.name)) {
+		if (typeof priorExecutableTrustPath === "string") process.env.PATH = priorExecutableTrustPath;
+		else delete process.env.PATH;
+		if (executableTrustFixtureDir) await rm(executableTrustFixtureDir, { recursive: true, force: true });
+	}
+	priorExecutableTrustPath = undefined;
+	executableTrustFixtureDir = undefined;
 });
 
 describe("codex native hook config", () => {
