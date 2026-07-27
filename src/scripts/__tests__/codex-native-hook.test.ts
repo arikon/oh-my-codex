@@ -12633,6 +12633,43 @@ exit 0
 		}
 	});
 
+	it("issue #3320 allows only standalone bridged omx question shell invocations", async () => {
+		const cwd = await mkdtemp(join(tmpdir(), "omx-native-hook-pretool-question-standalone-"));
+		try {
+			const dispatch = (command: string, index: number) => dispatchCodexNativeHook(
+				{
+					hook_event_name: "PreToolUse",
+					cwd,
+					tool_name: "Bash",
+					tool_use_id: `tool-question-standalone-${index}`,
+					tool_input: { command },
+				},
+				{ cwd },
+			);
+			const question = `OMX_QUESTION_RETURN_PANE=%42 omx question --json --input '{"question":"Q?","options":["A"],"allow_other":true}'`;
+			const allowed = await dispatch(question, 0);
+			assert.equal(allowed.outputJson, null);
+
+			const deniedCommands = [
+				`${question} && printf x > src/generated.ts`,
+				`${question} > .omx/context/question.json`,
+				`OMX_QUESTION_RETURN_PANE=%42 omx question --json --input "$(cat .omx/state/session.json)"`,
+				`OMX_QUESTION_RETURN_PANE=%42 omx question --json --input <(printf '{}')`,
+				`OMX_QUESTION_RETURN_PANE=%42 bash -c 'omx question --json --input "{}"'`,
+				`${question}; omx state write --input '{"mode":"deep-interview","active":false}' --json`,
+				`${question} | tee .omx/context/question.json`,
+				`${question}\nprintf x > src/generated.ts`,
+			];
+			for (const [index, command] of deniedCommands.entries()) {
+				const result = await dispatch(command, index + 1);
+				assert.equal(result.outputJson?.decision, "block", command);
+				assert.match(JSON.stringify(result.outputJson), /standalone|chaining|redirection|substitution|script execution/);
+			}
+		} finally {
+			await rm(cwd, { recursive: true, force: true });
+		}
+	});
+
 	it("allows the quoted pane env assignment emitted by the deep-interview bridge command", async () => {
 		const cwd = await mkdtemp(
 			join(tmpdir(), "omx-native-hook-pretool-question-quoted-allow-"),

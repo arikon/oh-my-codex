@@ -1218,6 +1218,39 @@ function commandInvokesOmxQuestion(command: string): boolean {
   return false;
 }
 
+function stripPowerShellQuestionReturnPaneAssignment(command: string): string {
+  return command.replace(
+    /^\s*\$env:(?:OMX_QUESTION_RETURN_PANE|OMX_LEADER_PANE_ID)\s*=\s*(?:['"]?%\d+['"]?|\$env:TMUX_PANE)\s*;\s*/i,
+    "",
+  );
+}
+
+function isStandaloneOmxQuestionInvocation(command: string): boolean {
+  const invocation = stripPowerShellQuestionReturnPaneAssignment(command).trim();
+  if (!invocation || removeHereDocBodies(invocation) !== invocation) return false;
+
+  let quote: "'" | "\"" | null = null;
+  for (let index = 0; index < invocation.length; index += 1) {
+    const char = invocation[index] ?? "";
+    if (char === "\\" && quote !== "'") {
+      index += 1;
+      continue;
+    }
+    if (char === "'" || char === "\"") {
+      quote = quote === char ? null : quote ?? char;
+      continue;
+    }
+    if (quote === "'") continue;
+    if (char === "`" || (char === "$" && invocation[index + 1] === "(")) return false;
+    if (!quote && ";&|()<>\n\r".includes(char)) return false;
+  }
+  if (quote) return false;
+
+  const tokens = tokenizeShellCommandWithBoundaries(invocation);
+  if (!tokens || tokens.filter((token) => token.startsCommand).length !== 1) return false;
+  return commandInvokesOmxQuestion(invocation);
+}
+
 function isQuestionReturnPaneAssignment(token: string): boolean {
   const equalsIndex = token.indexOf('=');
   if (equalsIndex <= 0) return false;
@@ -1240,6 +1273,12 @@ function hasInheritedQuestionReturnPaneBridge(): boolean {
 function commandHasPowerShellQuestionReturnPane(command: string): boolean {
   return /\$env:(?:OMX_QUESTION_RETURN_PANE|OMX_LEADER_PANE_ID)\s*=\s*(?:['"]?%\d+['"]?|\$env:TMUX_PANE)\b/i.test(command)
     || /\$env:TMUX_PANE\s*=\s*['"]?%\d+['"]?/i.test(command);
+}
+
+function commandContainsExplicitlyBridgedOmxQuestion(command: string): boolean {
+  const hasShellBridge = /(?:^|\s)(?:OMX_QUESTION_RETURN_PANE|OMX_LEADER_PANE_ID)=(?:['"]?%\d+['"]?|\$\{?TMUX_PANE\}?)(?:\s|$)/.test(command);
+  return (hasShellBridge || commandHasPowerShellQuestionReturnPane(command))
+    && /\bomx(?:\.js)?\s+question\b/i.test(command);
 }
 
 function commandHasQuestionReturnPane(command: string): boolean {
@@ -1317,7 +1356,20 @@ export function classifyOmxQuestionPreToolUse(
   command: string,
   payload: CodexHookPayload,
 ): OmxQuestionPreToolUseClassification {
-  if (!commandInvokesOmxQuestion(command)) return { kind: "not-question" };
+  if (!commandInvokesOmxQuestion(command) && !commandContainsExplicitlyBridgedOmxQuestion(command)) {
+    return { kind: "not-question" };
+  }
+
+  if (!isStandaloneOmxQuestionInvocation(command)) {
+    return {
+      kind: "denied",
+      output: {
+        decision: "block",
+        reason: "omx question must be a standalone shell invocation.",
+        systemMessage: `omx question is blocked when combined with shell chaining, redirection, substitution, or script execution. Run the bridged question as a standalone command. Original command: ${command}`,
+      },
+    };
+  }
 
   if (isNativeOutsideTmuxSurface(payload)) {
     return {
