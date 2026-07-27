@@ -617,6 +617,8 @@ export function __setWritableStateScopeTestHooksForTests(hooks: WritableStateSco
  * - a stale-dead session.json yields to an explicit exact-current
  *   OMX_SESSION_ID binding (the dead owner holds no authority; SessionStart
  *   remains the only pointer writer);
+ * - an identity-indeterminate session.json accepts OMX_SESSION_ID only when it
+ *   exactly matches the authoritative pointer's canonical session_id;
  * - root writes are allowed only when session.json is absent.
  */
 export async function resolveWritableStateScope(
@@ -647,6 +649,7 @@ export async function resolveWritableStateScope(
     const sessionPath = join(baseStateDir, 'session.json');
     if (existsSync(sessionPath)) {
       const envSessionId = normalizeSessionId(process.env[OMX_SESSION_ID_ENV]);
+      const pointerSessionId = snapshot ? normalizeSessionId(snapshot.state.session_id) : undefined;
       if (snapshot && selectedDecisionSnapshotReadHookForTests) {
         selectedDecisionSnapshotReadHookForTests({
           ordinal: ++selectedDecisionSnapshotReadOrdinalForTests,
@@ -656,8 +659,11 @@ export async function resolveWritableStateScope(
       if (
         envSessionId
         && snapshot
-        && normalizeSessionId(snapshot.state.session_id)
-        && liveness === 'stale-dead'
+        && pointerSessionId
+        && (
+          liveness === 'stale-dead'
+          || (liveness === 'identity-indeterminate' && envSessionId === pointerSessionId)
+        )
       ) {
         if (selectedPointerRecoveryHookForTests) await selectedPointerRecoveryHookForTests();
         const reread = await readFile(sessionPath, 'utf-8').catch((error: NodeJS.ErrnoException) => {

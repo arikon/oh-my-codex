@@ -2833,6 +2833,34 @@ describe('ultragoal artifacts', () => {
       }
     });
   });
+
+  it('allows complete-goals mutation when exact OMX_SESSION_ID binds an identity-indeterminate pointer', async () => {
+    await withTempRepo(async (cwd) => {
+      const previousEnv = process.env.OMX_SESSION_ID;
+      process.env.OMX_SESSION_ID = 'sess-current';
+      __setSessionPointerTransactionDependenciesForTests({ probePid: () => 'indeterminate' });
+      try {
+        const stateDir = join(cwd, '.omx', 'state');
+        await mkdir(stateDir, { recursive: true });
+        await writeFile(join(stateDir, 'session.json'), JSON.stringify({
+          session_id: 'sess-current',
+          cwd,
+          state_root: stateDir,
+          pid: 8388607,
+        }));
+
+        await createUltragoalPlan(cwd, { brief: '- Ship the fix' });
+        const result = await startNextUltragoal(cwd);
+        assert.equal(result.goal?.status, 'in_progress');
+        assert.equal(result.goal?.id, 'G001-ship-the-fix');
+      } finally {
+        if (typeof previousEnv === 'string') process.env.OMX_SESSION_ID = previousEnv;
+        else delete process.env.OMX_SESSION_ID;
+        __resetSessionPointerTransactionDependenciesForTests();
+      }
+    });
+  });
+
   it('gates every durable ultragoal mutator while the selected pointer is stale-dead and no exact session is bound', async () => {
     await withTempRepo(async (cwd) => {
       const previousEnv = process.env.OMX_SESSION_ID;

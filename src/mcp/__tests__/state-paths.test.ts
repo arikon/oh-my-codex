@@ -1038,7 +1038,30 @@ describe('state paths', () => {
         await rm(wd, { recursive: true, force: true });
       }
     });
-    it('fails closed for an identity-indeterminate pointer even with an env binding', async () => {
+    it('binds an exact OMX_SESSION_ID when the authoritative pointer is identity-indeterminate', async () => {
+      const wd = await mkRealTemp('omx-writable-indeterminate-exact-env-');
+      __setSessionPointerTransactionDependenciesForTests({ probePid: () => 'indeterminate' });
+      try {
+        const stateDir = getBaseStateDir(wd);
+        const sessionPath = join(stateDir, 'session.json');
+        await mkdir(stateDir, { recursive: true });
+        const pointerBody = JSON.stringify({ session_id: 'sess-current', cwd: wd, pid: 8388607 });
+        await writeFile(sessionPath, pointerBody);
+        process.env.OMX_SESSION_ID = 'sess-current';
+
+        assert.deepEqual(await resolveWritableStateScope(wd), {
+          source: 'session',
+          sessionId: 'sess-current',
+          stateDir: join(stateDir, 'sessions', 'sess-current'),
+        });
+        assert.equal(await readFile(sessionPath, 'utf-8'), pointerBody);
+      } finally {
+        __resetSessionPointerTransactionDependenciesForTests();
+        await rm(wd, { recursive: true, force: true });
+      }
+    });
+
+    it('fails closed for an identity-indeterminate pointer with a mismatched env binding', async () => {
       const wd = await mkRealTemp('omx-writable-indeterminate-env-');
       __setSessionPointerTransactionDependenciesForTests({ probePid: () => 'indeterminate' });
       try {
@@ -1147,6 +1170,36 @@ describe('writable state scope recovery and revalidation', () => {
           await writeFile(sessionPath, JSON.stringify({ session_id: 'sess-replaced', cwd: wd }));
         },
       });
+      await assert.rejects(
+        () => resolveWritableStateScope(wd),
+        (error: unknown) => {
+          assert.equal((error as Error).message, WRITABLE_STATE_SCOPE_ERRORS.unusableSession);
+          return true;
+        },
+      );
+      assert.equal(existsSync(join(stateDir, 'sessions', 'sess-current')), false);
+    } finally {
+      __setWritableStateScopeTestHooksForTests({});
+      __resetSessionPointerTransactionDependenciesForTests();
+      await rm(wd, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed when the pointer bytes change during exact identity-indeterminate binding', async () => {
+    const wd = await mkRealTemp('omx-writable-unstable-indeterminate-binding-');
+    __setSessionPointerTransactionDependenciesForTests({ probePid: () => 'indeterminate' });
+    try {
+      const stateDir = getBaseStateDir(wd);
+      const sessionPath = join(stateDir, 'session.json');
+      await mkdir(stateDir, { recursive: true });
+      await writeFile(sessionPath, JSON.stringify({ session_id: 'sess-current', cwd: wd, pid: 8388607 }));
+      process.env.OMX_SESSION_ID = 'sess-current';
+      __setWritableStateScopeTestHooksForTests({
+        beforeRecoveryReread: async () => {
+          await writeFile(sessionPath, JSON.stringify({ session_id: 'sess-replaced', cwd: wd }));
+        },
+      });
+
       await assert.rejects(
         () => resolveWritableStateScope(wd),
         (error: unknown) => {
