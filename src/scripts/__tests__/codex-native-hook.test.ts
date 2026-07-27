@@ -758,7 +758,9 @@ const priorTeamEnv = new Map<
 
 const EXECUTABLE_TRUST_TEST_NAMES = new Set([
 	"issue #3239 permits command-specific safe operations during Autopilot deep-interview without relaxing mutation guards",
+	"allows canonical leader deep-interview artifact and state writes while blocking implementation Bash writes",
 	"allows Ralplan read-only inspection and planning artifact writes while blocking implementation targets",
+	"blocks operator-adjacent transport bypass forms while still allowing a safe direct-wrapper state write",
 	"fail-closed: escaped-quote and ANSI-C quoted redirects to source stay blocked while legit quoted data and nested shells behave (#3119)",
 	"uses hook-native agent_id as child provenance without borrowing Team or legacy identity",
 	"blocks common Bash file mutations in Main-root conductor states unless they target workflow metadata",
