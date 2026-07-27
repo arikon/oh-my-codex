@@ -64,6 +64,7 @@ import {
 import { getBaseStateDir } from "../../state/paths.js";
 import { maybeNudgeLeaderForAllowedWorkerStop } from "../notify-hook/team-worker-stop.js";
 import { MAX_NATIVE_STDIN_JSON_BYTES } from "../hook-payload-guard.js";
+import { sameFilePath } from "../../utils/paths.js";
 
 
 const ARGUMENT_PRODUCING_RUNTIME_DENIAL_COMMANDS = [
@@ -5048,10 +5049,10 @@ PY`,
         workingDirectory: cwd,
       });
       assert.notEqual(terminalWrite.isError, true);
-      assert.equal(
-        (terminalWrite.payload as { path?: string }).path,
+      assert.equal(sameFilePath(
+        String((terminalWrite.payload as { path?: string }).path ?? ""),
         join(stateDir, "sessions", canonicalSessionId, "deep-interview-state.json"),
-      );
+      ), true);
       assert.equal(existsSync(join(stateDir, "sessions", ownerSessionId, "deep-interview-state.json")), false);
 
       const stop = await dispatchCodexNativeHook(
