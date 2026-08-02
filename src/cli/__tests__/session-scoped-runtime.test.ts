@@ -143,6 +143,75 @@ describe('CLI session-scoped state parity', () => {
     }
   });
 
+  it('ignores derived run-state when cancelling session-scoped workflow state', async () => {
+    const wd = await mkdtemp(join(tmpdir(), 'omx-cli-cancel-session-run-state-'));
+    try {
+      const stateDir = join(wd, '.omx', 'state');
+      const sessionId = 'session-with-run-state';
+      const sessionDir = join(stateDir, 'sessions', sessionId);
+      const runStatePath = join(sessionDir, 'run-state.json');
+      const ultragoalPath = join(sessionDir, 'ultragoal-state.json');
+      const runState = JSON.stringify({
+        version: 1,
+        mode: 'ultragoal',
+        active: false,
+        outcome: 'failed',
+        current_phase: 'failed',
+      }, null, 2);
+      await mkdir(sessionDir, { recursive: true });
+      await writeFile(join(stateDir, 'session.json'), JSON.stringify({ session_id: sessionId, cwd: wd, state_root: stateDir }));
+      await writeFile(runStatePath, runState);
+      await writeFile(ultragoalPath, JSON.stringify({
+        active: true,
+        mode: 'ultragoal',
+        current_phase: 'executing',
+      }, null, 2));
+
+      const result = runOmx(wd, 'cancel');
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      assert.match(result.stdout, /Cancelled: ultragoal/);
+      assert.equal(await readFile(runStatePath, 'utf-8'), runState);
+      const ultragoal = JSON.parse(await readFile(ultragoalPath, 'utf-8'));
+      assert.equal(ultragoal.active, false);
+      assert.equal(ultragoal.current_phase, 'cancelled');
+    } finally {
+      await rm(wd, { recursive: true, force: true });
+    }
+  });
+
+  it('ignores derived run-state when cancelling root-scoped workflow state', async () => {
+    const wd = await mkdtemp(join(tmpdir(), 'omx-cli-cancel-root-run-state-'));
+    try {
+      const stateDir = join(wd, '.omx', 'state');
+      const runStatePath = join(stateDir, 'run-state.json');
+      const teamPath = join(stateDir, 'team-state.json');
+      const runState = JSON.stringify({
+        version: 1,
+        mode: 'team',
+        active: false,
+        outcome: 'failed',
+        current_phase: 'failed',
+      }, null, 2);
+      await mkdir(stateDir, { recursive: true });
+      await writeFile(runStatePath, runState);
+      await writeFile(teamPath, JSON.stringify({
+        active: true,
+        mode: 'team',
+        current_phase: 'team-exec',
+      }, null, 2));
+
+      const result = runOmx(wd, 'cancel');
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      assert.match(result.stdout, /Cancelled: team/);
+      assert.equal(await readFile(runStatePath, 'utf-8'), runState);
+      const team = JSON.parse(await readFile(teamPath, 'utf-8'));
+      assert.equal(team.active, false);
+      assert.equal(team.current_phase, 'cancelled');
+    } finally {
+      await rm(wd, { recursive: true, force: true });
+    }
+  });
+
   it('does not mutate an unmatched implicit OMX session, including force cleanup', async () => {
     const wd = await mkdtemp(join(tmpdir(), 'omx-cli-cancel-unmatched-session-'));
     try {
@@ -1201,6 +1270,14 @@ describe('CLI session-scoped state parity', () => {
         mode: 'autopilot',
         current_phase: 'stale-root-copy',
       }, null, 2);
+      const runStatePath = join(runSessionDir, 'run-state.json');
+      const runState = JSON.stringify({
+        version: 1,
+        mode: 'autopilot',
+        active: false,
+        outcome: 'failed',
+        current_phase: 'failed',
+      }, null, 2);
 
       await mkdir(runSessionDir, { recursive: true });
       await mkdir(join(wd, '.omx', 'state'), { recursive: true });
@@ -1220,6 +1297,7 @@ describe('CLI session-scoped state parity', () => {
         session_id: sessionId,
         active_skills: [{ skill: 'autopilot', phase: 'deep-interview', active: true, session_id: sessionId }],
       }, null, 2));
+      await writeFile(runStatePath, runState);
       await writeActiveRunRecord({
         runsRoot,
         contextKey: 'live-run-context',
@@ -1249,6 +1327,7 @@ describe('CLI session-scoped state parity', () => {
       assert.equal(autopilot.current_phase, 'cancelled');
       assert.ok(typeof autopilot.completed_at === 'string' && autopilot.completed_at.length > 0);
       assert.equal(await readFile(rootAutopilotPath, 'utf-8'), rootAutopilotState);
+      assert.equal(await readFile(runStatePath, 'utf-8'), runState);
 
       const skillActive = JSON.parse(await readFile(join(runSessionDir, 'skill-active-state.json'), 'utf-8'));
       assert.equal(skillActive.active, false);
