@@ -2,13 +2,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildTmuxSessionName } from '../../cli/index.js';
 import { classifyKeywordInput, recordSkillActivation } from '../keyword-detector.js';
 import { recordNotifySkillActivation, recordNotifySkillActivationNonFatal } from '../../scripts/notify-hook.js';
 import { normalizeSkillActiveState } from '../../scripts/notify-hook/auto-nudge.js';
+import { liveProcessIdentityFixture } from './session-fixture.js';
 
 const NOTIFY_HOOK_SCRIPT = new URL('../../../dist/scripts/notify-hook.js', import.meta.url);
 const DEEP_INTERVIEW_BLOCKED_APPROVAL_INPUTS = ['yes', 'y', 'proceed', 'continue', 'ok', 'sure', 'go ahead', 'next i should'];
@@ -48,40 +49,12 @@ async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, JSON.stringify(value, null, 2));
 }
 
-function readLinuxStartTicks(pid: number): number | null {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf-8');
-    const commandEnd = stat.lastIndexOf(')');
-    if (commandEnd === -1) return null;
-    const remainder = stat.slice(commandEnd + 1).trim();
-    const fields = remainder.split(/\s+/);
-    if (fields.length <= 19) return null;
-    const startTicks = Number(fields[19]);
-    return Number.isFinite(startTicks) ? startTicks : null;
-  } catch {
-    return null;
-  }
-}
-
-function readLinuxCmdline(pid: number): string | null {
-  try {
-    const raw = readFileSync(`/proc/${pid}/cmdline`);
-    const text = raw.toString('utf-8').replace(/\0+/g, ' ').trim();
-    return text.length > 0 ? text : null;
-  } catch {
-    return null;
-  }
-}
-
 async function writeManagedSessionState(stateDir: string, cwd: string): Promise<void> {
   await writeJson(join(stateDir, 'session.json'), {
     session_id: 'sess-managed',
     started_at: new Date().toISOString(),
     cwd,
-    pid: process.pid,
-    platform: process.platform,
-    pid_start_ticks: readLinuxStartTicks(process.pid),
-    pid_cmdline: readLinuxCmdline(process.pid),
+    ...liveProcessIdentityFixture(),
   });
 }
 
@@ -225,10 +198,7 @@ function runNotifyHook(
       session_id: 'sess-managed',
       started_at: new Date().toISOString(),
       cwd,
-      pid: process.pid,
-      platform: process.platform,
-      pid_start_ticks: readLinuxStartTicks(process.pid),
-      pid_cmdline: readLinuxCmdline(process.pid),
+      ...liveProcessIdentityFixture(),
     };
     writeFileSync(sessionPath, JSON.stringify(sessionState, null, 2));
   }
@@ -449,10 +419,7 @@ describe('notify-hook auto-nudge', () => {
         session_id: 'sess-managed',
         started_at: new Date().toISOString(),
         cwd,
-        pid: sleeperPid,
-        platform: process.platform,
-        pid_start_ticks: readLinuxStartTicks(sleeperPid),
-        pid_cmdline: readLinuxCmdline(sleeperPid),
+        ...liveProcessIdentityFixture(sleeperPid),
       });
 
       await writeFile(join(fakeBinDir, 'tmux'), buildFakeTmux(tmuxLogPath));
